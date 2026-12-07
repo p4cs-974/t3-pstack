@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // t3-pstack's installer. `install`, or `update`, the same command, brings
-// every Claude Code, Codex, and Kiro home T3 can run, and the profile of each
-// Antigravity instance T3 runs, to this package's version of t3-pstack, pins each Codex home's marketplace to that version's tag, trusts
+// every Claude Code, Codex, and Kiro home T3 can run, the profile of each
+// Antigravity instance T3 runs, and OpenCode's config folder, to this
+// package's version of t3-pstack, pins each Codex home's marketplace to that version's tag, trusts
 // the Codex session-start hook, and moves the model sheet to its one path per
 // machine. Each step converges, so a second run changes nothing. `doctor`
 // checks the same homes and writes nothing itself, though the Codex app-server
@@ -25,8 +26,9 @@
 // of the plugin this run installs, at ~/.gemini/t3-pstack, so it too changes
 // only when `update` runs. T3 lists an Antigravity thread's skills only from
 // ~/.gemini/config/skills, so each skill is linked there and each profile
-// links its plugin, skills, and agents to that copy. Each Kiro home gets its
-// own copy, which also changes only when `update` runs.
+// links its plugin, skills, and agents to that copy. Each Kiro home and
+// OpenCode's config folder get their own copy, which also change only when
+// `update` runs.
 //
 //   npx -y github:chhoumann/t3-pstack <install|update|doctor>
 //     --source <owner/repo|git URL|dir>   marketplace source, default the repo npx ran, else chhoumann/t3-pstack
@@ -46,6 +48,7 @@ import { doctorCodex, installCodex } from "./install/codex.mjs";
 import { check, hasCli, HOME_REPO, installHint, npxOrigin, parseSource, readJson } from "./install/common.mjs";
 import { discoverHomes } from "./install/homes.mjs";
 import { doctorKiro, installKiro } from "./install/kiro.mjs";
+import { doctorOpenCode, installOpenCode } from "./install/opencode.mjs";
 import { doctorSheet, moveSheet, sheetPath } from "./install/sheet.mjs";
 import { FROZEN_HOOKS } from "./plugin.mjs";
 
@@ -54,6 +57,7 @@ const HARNESSES = {
   codex: { name: "Codex", install: installCodex, doctor: doctorCodex },
   antigravity: { name: "Antigravity", install: installAntigravity, doctor: doctorAntigravity },
   kiro: { name: "Kiro", install: installKiro, doctor: doctorKiro },
+  opencode: { name: "OpenCode", install: installOpenCode, doctor: doctorOpenCode },
 };
 // Released versions read a model sheet only in Claude Code and Codex homes.
 const SHEET_HARNESSES = new Set(["claude", "codex"]);
