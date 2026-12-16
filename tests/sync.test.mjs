@@ -29,6 +29,7 @@ import {
   parseRule,
   parseSubstitutions,
   syncComponent,
+  withLocal,
 } from "../tools/sync.mjs";
 
 const RULES = parseSubstitutions(JSON.parse(readFileSync(join(import.meta.dir, "../tools/substitutions.json"), "utf8")));
@@ -194,9 +195,9 @@ describe("applySubstitutions", () => {
   // The T3 behavior the port adds on an upstream anchor: each must survive.
   test.each([
     ["skills/poteto-mode/SKILL.md", "its checkout, its uncommitted changes, or a process it still runs.", ["**Dispatch on T3.**", "dispatch ledger", "`BLOCKED: independent review`", "`clientRequestId`", "you are a leaf", "`isolation: \"worktree\"`", "`Unable to resolve the parent checkout commit`", "after the worker.md pointer"]],
-    ["skills/poteto-mode/SKILL.md", "- Starting any agent, whether a Task subagent or a Project worker → the first line of its kickoff is `Read <path>/worker.md before anything else.`", ["`delegate_task`", "${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/", "${CODEX_HOME:-~/.codex}/plugins/", "${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/*/config/plugins/", "${KIRO_HOME:-~/.kiro}/t3-pstack/", "${XDG_CONFIG_HOME:-~/.config}/opencode/t3-pstack/"]],
-    ["skills/poteto-mode/worker.md", "- If you start an agent, the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of the folder that holds this file.", ["${CODEX_HOME:-~/.codex}/plugins/", "${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/*/config/plugins/", "${KIRO_HOME:-~/.kiro}/t3-pstack/", "${XDG_CONFIG_HOME:-~/.config}/opencode/t3-pstack/", "you are a leaf", "Never call `watch_pull_request`"]],
-    ["agents/poteto-agent.md", "With no path, before any other work, search `~/.cursor/plugins/` for a file whose path ends in `skills/poteto-mode/SKILL.md`. If more than one file matches, use the copy whose `.cursor-plugin/plugin.json` has the highest `version`.", ["`${CODEX_HOME:-~/.codex}/plugins/` on Codex", "`${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/*/config/plugins/t3-pstack/` on Antigravity", "`${KIRO_HOME:-~/.kiro}/t3-pstack/` on Kiro", "`${XDG_CONFIG_HOME:-~/.config}/opencode/t3-pstack/` on OpenCode"]],
+    ["skills/poteto-mode/SKILL.md", "- Starting any agent, whether a Task subagent or a Project worker → the first line of its kickoff is `Read <path>/worker.md before anything else.`", ["`delegate_task`", "${CODEX_HOME:-~/.codex}/plugins/", "${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/*/config/plugins/", "${KIRO_HOME:-~/.kiro}/t3-pstack/", "~/.local/share/t3-pstack/plugin/"]],
+    ["skills/poteto-mode/worker.md", "- If you start an agent, the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of the folder that holds this file.", ["${CODEX_HOME:-~/.codex}/plugins/", "${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/*/config/plugins/", "${KIRO_HOME:-~/.kiro}/t3-pstack/", "~/.local/share/t3-pstack/plugin/", "you are a leaf", "Never call `watch_pull_request`"]],
+    ["agents/poteto-agent.md", "With no path, before any other work, search `~/.cursor/plugins/` for a file whose path ends in `skills/poteto-mode/SKILL.md`. If more than one file matches, use the copy whose `.cursor-plugin/plugin.json` has the highest `version`.", ["`${CODEX_HOME:-~/.codex}/plugins/` on Codex", "`${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/*/config/plugins/t3-pstack/` on Antigravity", "`${KIRO_HOME:-~/.kiro}/t3-pstack/` on Kiro", "`~/.local/share/t3-pstack/plugin/` on Claude Code and OpenCode"]],
     ["skills/arena/SKILL.md", "Give each candidate its own output location (a git worktree where possible, otherwise `/tmp/arena-<slug>/candidate-<n>/`), per the **separate-before-serializing-shared-state** principle skill.", ["`isolation: \"worktree\"`"]],
     ["skills/poteto-mode/playbooks/babysit.md", "On GitHub, status comes from the mode's watcher at `scripts/watch-pr/watch-pr`.", ["<plugin root>/skills/poteto-mode/scripts/watch-pr/watch-pr", "`drive` waits on it instead of looping", "run the watcher once with the `check`-mode flags", "If only review settling is left", "A delegated child neither watches nor loops", "the watch does not wake for a state the PR already has", "without `watch_pull_request` runs `drive` as a loop", "--timeout 540", "exit 6"]],
     ["skills/poteto-mode/playbooks/shipping.md", "Merge it once its checks pass and its verdict survives.", ["When the session can call T3's `watch_pull_request`, wait for those checks on it as Babysit's `drive` does."]],
@@ -251,6 +252,42 @@ describe("parseSubstitutions", () => {
   });
 });
 
+describe("withLocal", () => {
+  const made = [];
+  afterEach(() => {
+    for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+  const tools = (files) => {
+    const root = mkdtempSync(join(tmpdir(), "pstack-local-"));
+    made.push(root);
+    mkdirSync(join(root, "tools"));
+    for (const [name, value] of Object.entries(files)) writeFileSync(join(root, "tools", name), JSON.stringify(value));
+    return root;
+  };
+
+  test("reads the shared file alone when no local file exists", () => {
+    const root = tools({ "forks.json": { kit: { a: 1 } } });
+    expect(withLocal("forks", root)).toEqual({ kit: { a: 1 } });
+  });
+
+  test("adds a local fork under its component and appends local rules after the shared ones", () => {
+    const root = tools({
+      "forks.json": { kit: { a: 1 } },
+      "forks.local.json": { kit: { b: 2 }, other: { c: 3 } },
+      "substitutions.json": { substitutions: [{ pattern: "x" }], denylist: ["d"] },
+      "substitutions.local.json": { substitutions: [{ pattern: "y" }] },
+    });
+    expect(withLocal("forks", root)).toEqual({ kit: { a: 1, b: 2 }, other: { c: 3 } });
+    expect(withLocal("substitutions", root)).toEqual({ substitutions: [{ pattern: "x" }, { pattern: "y" }], denylist: ["d"] });
+  });
+
+  test("a local file that does not parse is an error, not a silent skip", () => {
+    const root = tools({ "forks.json": {} });
+    writeFileSync(join(root, "tools/forks.local.json"), "{");
+    expect(() => withLocal("forks", root)).toThrow(SyntaxError);
+  });
+});
+
 describe("parseForks", () => {
   const components = { kit: { localPath: "plugins/pstack/skills" } };
   const path = "plugins/pstack/skills/s.md";
@@ -288,10 +325,14 @@ describe("denylistHits", () => {
     expect(denylistHits("synthesizer.md", "we renamed `gpt-4` to `gpt-4o` in `encodingForModel`", RULES.denylist)).toEqual([]);
   });
 
-  test("a team-kit driver points at the T3 surfaces", () => {
-    const hits = denylistHits("playbook.md", "Drive with control-ui.", RULES.denylist);
-    expect(hits).toHaveLength(1);
-    expect(hits[0]).toContain("preview_*");
+  test("control-ui ships with T3 preview guidance and the upstream local examples", () => {
+    const skill = readFileSync(join(import.meta.dir, "../plugins/pstack/skills/control-ui/SKILL.md"), "utf8");
+    expect(denylistHits("playbook.md", "Drive with control-ui.", RULES.denylist)).toEqual([]);
+    expect(skill).toContain("preview_status");
+    expect(skill).toContain("preview_open");
+    expect(skill).toContain("preview_snapshot");
+    expect(skill).toContain("chromium.connectOverCDP");
+    expect(skill).not.toContain("verify-this");
   });
 
   test("T3 text that names a harness's own paths and tools passes", () => {

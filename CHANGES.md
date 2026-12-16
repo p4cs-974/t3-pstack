@@ -1,6 +1,63 @@
 # CHANGES
 
-This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-T3 rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
+## 3.1.2 - Fix Codex cleanup when the marketplace is gone
+
+A marketplace refresh during `disable` could restore the plugin cache and leave `update` and `doctor` stuck. `disable` now removes the verified single-plugin Git marketplace before removing the plugin.
+
+If `t3-pstack` is off, run `npx -y github:chhoumann/t3-pstack update` to remove the recognized cache and stale hook approval. If ownership is unclear, `doctor` explains how to review and remove the plugin.
+
+### Fork changes in 3.1.2
+
+This fork drops its 2.5.1 Antigravity change and follows upstream. The installer no longer keeps a shared copy at `~/.gemini/t3-pstack` or links skills into `~/.gemini/config/skills`. Each T3 Antigravity profile gets its own copy, as upstream installs it. The README commands still name this fork.
+
+## 3.1.1 - Fix Codex installs with Git line ending conversion enabled
+
+Git now checks out the same bytes the installer verifies, even with `core.autocrlf=true` ([#123](https://github.com/chhoumann/t3-pstack/issues/123)). Previously, Git could convert the Codex marketplace copy to CRLF. The installer then rejected the plugin, and `doctor` could report a previously trusted hook as `modified`.
+
+Once `v3.1.1` is published, run `npx -y github:chhoumann/t3-pstack update` from 3.1.0 or retry `npx -y github:chhoumann/t3-pstack install` if setup failed. The checkout rule ships in the new tag. Retrying the old tag still uses the old rules.
+
+## 3.1.0 - Add control-ui for web and Electron apps
+
+- Port `control-ui` from Cursor Team Kit. For browser work you request, it uses the tool you name or defaults to T3's shared preview when available. Project tests use their own runner. The skill includes Playwright and CDP examples for local checks.
+- Fix Codex `plugin/list` timeouts during installation and `doctor` ([#120](https://github.com/chhoumann/t3-pstack/issues/120)). The installer now asks only for local marketplaces, including installed Git marketplaces, and scans each chunk of the reply once.
+
+## 3.0.0 - Load pstack only on T3 launches
+
+**Upgrading from 2.11.1 to 3.0.0 requires one-time T3 setup on each machine.** Run `npx -y github:chhoumann/t3-pstack update`. The installer immediately retires verified global loaders and disables Codex’s plugin by default. A missing launch setting for an enabled instance with an available CLI produces `setup needed` and exit status 1. Disabled instances and missing CLIs get warnings with the lines to add before using them. New T3 chats will lack pstack wherever setup is incomplete. The installer never edits your T3 settings.
+
+1. Copy the printed settings into **each** T3 provider instance you use, including built-in defaults and instances enabled in a project. **Turn Sensitive off for the non-secret paths below.** Re-enter any path previously saved as Sensitive. Keep credentials sensitive. Keep these launch settings out of your shell and projects.
+2. Rerun `npx -y github:chhoumann/t3-pstack update` to finish installation, then run `npx -y github:chhoumann/t3-pstack doctor`.
+3. Restart provider servers and open new T3 chats. Existing chats keep their history.
+
+In each provider instance use the absolute paths the installer prints. Here `D` means the absolute path to `~/.local/share/t3-pstack`.
+
+- Claude Code Environment gets `CLAUDE_CODE_PLUGIN_DIRS=D/plugin`. Append the path if you already use this list.
+- Codex Launch arguments get `-c plugins.t3-pstack@t3-pstack.enabled=true`. If `T3CODE_CODEX_LAUNCH_ARGS` is set and nonempty, append the argument there in the instance instead. Use an existing Codex installation. T3's managed Codex ignores launch arguments. Standalone Codex can show a disabled plugin row.
+- Antigravity needs no change. T3 already uses a private profile.
+- OpenCode is off by default. For OpenCode 1 and 2, Environment gets `OPENCODE_CONFIG=D/opencode.json`. Leave `serverUrl` blank so T3 launches a dedicated server. See [OpenCode](docs/OPENCODE.md) for existing overlays.
+- Kiro Environment gets the private absolute `KIRO_HOME=D/kiro/<instance-id>` printed for that instance. You may need to sign in separately.
+
+Use the same `T3CODE_HOME` and supply any other homes on every run with `--claude-home`, `--codex-home` or `--kiro-home`.
+
+Use `npx -y github:chhoumann/t3-pstack disable`, `enable` or `status`. Updates preserve the off choice. Enabling installs the plugin again and can require network access. The model sheet still controls routing independently.
+
+To go back, run `disable`, undo the T3 settings above and run `npx -y github:chhoumann/t3-pstack#v2.11.1 install`. This restores global discovery. Delete the empty off marker with `rm ~/.local/share/t3-pstack/off` (PowerShell `Remove-Item ~/.local/share/t3-pstack/off`). Otherwise a later `update` will remove the global install and leave T3 off. Use the `#v2.11.1` tag for every command while on 2.11.1. Claude Code may fetch the latest marketplace version and report a version mismatch. Run `update` and repeat setup when you return to 3.0.0.
+
+## 2.11.1 - Claude Code installs the plugin again, and installer, OpenCode, and sync fixes
+
+Claude Code 2.1.340 rejects the plugin manifest: `claude plugin install t3-pstack@t3-pstack` fails with `Plugin has an invalid manifest file at …/.claude-plugin/plugin.json. Validation errors: : Unrecognized key: "displayName"`. So `npx -y github:chhoumann/t3-pstack install` fails for every Claude Code home on that version, and a home whose plugin was removed cannot get it back. Claude Code 2.1.337 accepted the same manifest. Codex, OpenCode, and Antigravity homes were not affected.
+
+**The fix.** `plugins/pstack/.claude-plugin/plugin.json` drops `displayName`. The Antigravity manifest keeps its `displayName`, and the packaging test now checks it against its own value instead of the Claude Code manifest's. A new assertion keeps `displayName` out of the Claude Code manifest.
+
+**The installer copies a linked plugin.** For Antigravity and OpenCode, `swapInCopy()` in `tools/install/common.mjs` copied a plugin source that is a symlink as a symlink, so the install wrote into the source tree, overwriting its `hooks.json` for Antigravity. A dangling symlink at the install path was not moved aside, so the install failed with `ENOTDIR`. The copy now resolves the source with `realpathSync` and checks the install path with `lstatSync`, as the Kiro installer already did. Thanks to @vibecodooor ([#111](https://github.com/chhoumann/t3-pstack/pull/111)).
+
+**OpenCode skips stray files in `skills/`.** On OpenCode 2.x, the plugin read every entry in `skills/` as a skill folder, so a file such as macOS's `.DS_Store` threw `ENOTDIR` and stopped plugin setup. It now loads only folders that hold a `SKILL.md`. Thanks to @vibecodooor ([#112](https://github.com/chhoumann/t3-pstack/pull/112)).
+
+**A copy kept inside another repository.** `bun tools/generate.mjs --check` read the shipped hooks and `VERSION` from the repository top level, so it failed for a copy kept as a subtree; it now reads them relative to the copy. `tools/sync.mjs` also loads an optional `tools/substitutions.local.json` and `tools/forks.local.json` after ours, so such a copy can keep its own rules without merge conflicts on every sync. Nothing changes when those files are absent. Thanks to @Upd4ting ([#113](https://github.com/chhoumann/t3-pstack/pull/113)).
+
+The `displayName` fix is thanks to @tomtomdurrant ([#110](https://github.com/chhoumann/t3-pstack/pull/110)).
+
+This is a patch release. No user has to act; rerun `npx -y github:chhoumann/t3-pstack update` to take it on Codex, as after every release.
 
 ## 2.11.0 - OpenCode threads load t3-pstack
 
